@@ -761,8 +761,8 @@ const physics = {
   acceleration: 15, // m/s²
   brakingForce: 25,
   friction: 0.97,
-  steerSpeed: 2.8,
-  maxSteer: 0.65,
+  steerSpeed: 2.0,
+  maxSteer: 0.42,
   steerReturn: 3.2,
   handbrakeFriction: 0.91,
   wheelBase: 4.2,
@@ -791,53 +791,37 @@ function resetTruck() {
 let cameraMode = 0;
 let smoothCamPos = new THREE.Vector3();
 let smoothCamTarget = new THREE.Vector3();
-smoothCamPos.set(0, 8, -20);
-smoothCamTarget.set(0, 1, 10);
+smoothCamPos.set(0, 4, -15);
+smoothCamTarget.set(0, 2, 20);
 
-// Camera targets relative to the truck: behind the cab, looking forward
-const cameraOffset = new THREE.Vector3(0, 7, -22);    // behind the truck
-const cameraDistantOffset = new THREE.Vector3(0, 16, -40);
-const cameraCockpitOffset = new THREE.Vector3(0, 2.8, 0.5);
-const cameraLookAhead = 30;
-const cameraDistantLookAhead = 60;
-const cameraCockpitLookAhead = 15;
+// Chase camera specs: [distanceBehind, height, sideOffset, lookAheadDistance]
+const chaseClose =      { dist: 18, height: 4.5, side: 2.0, lookAhead: 28 };
+const chaseDistant =    { dist: 32, height: 12, side: 3.5, lookAhead: 55 };
+const chaseCockpit =    { dist: 3,  height: 3.0, side: 0.8, lookAhead: 12 };
 
 function updateCamera() {
-  let offset, lookAhead;
+  let cfg;
+  if (cameraMode === 0) cfg = chaseClose;
+  else if (cameraMode === 1) cfg = chaseDistant;
+  else cfg = chaseCockpit;
 
-  if (cameraMode === 0) {
-    offset = cameraOffset;
-    lookAhead = cameraLookAhead;
-  } else if (cameraMode === 1) {
-    offset = cameraDistantOffset;
-    lookAhead = cameraDistantLookAhead;
-  } else {
-    offset = cameraCockpitOffset;
-    lookAhead = cameraCockpitLookAhead;
-  }
+  // Truck heading unit vector
+  const headingX = Math.cos(physics.angle);
+  const headingZ = Math.sin(physics.angle);
 
-  // Truck heading direction (unit vector in world space)
-  const heading = new THREE.Vector3(Math.cos(physics.angle), 0, Math.sin(physics.angle));
-  // "Right" vector
-  const right = new THREE.Vector3(-Math.sin(physics.angle), 0, Math.cos(physics.angle));
+  // Camera behind truck: behind = -heading * dist, above = height, side = right vector
+  const camX = physics.x - headingX * cfg.dist + (-headingZ) * cfg.side;
+  const camZ = physics.z - headingZ * cfg.dist + headingX * cfg.side;
+  const camY = cfg.height;
 
-  // Camera target: offset behind truck in local space, transformed to world
-  const camPos = new THREE.Vector3()
-    .copy(heading)
-    .multiplyScalar(-offset.z)    // -offset.z moves behind the truck
-    .add(new THREE.Vector3().copy(right).multiplyScalar(offset.x));
-  camPos.y = offset.y;
-  camPos.add(new THREE.Vector3(physics.x, 0, physics.z));
+  // Look target: a point ahead of truck at road level
+  const targetX = physics.x + headingX * cfg.lookAhead;
+  const targetZ = physics.z + headingZ * cfg.lookAhead;
+  const targetY = 1.0; // near road surface, not the truck hood
 
-  // Look target: ahead of truck
-  const lookTarget = new THREE.Vector3()
-    .copy(heading)
-    .multiplyScalar(lookAhead)
-    .add(new THREE.Vector3(physics.x, 1.5, physics.z));
-
-  // Smooth follow
-  smoothCamPos.lerp(camPos, 0.06);
-  smoothCamTarget.lerp(lookTarget, 0.1);
+  // Smooth interpolation
+  smoothCamPos.lerp(new THREE.Vector3(camX, camY, camZ), 0.08);
+  smoothCamTarget.lerp(new THREE.Vector3(targetX, targetY, targetZ), 0.12);
 
   camera.position.copy(smoothCamPos);
   camera.lookAt(smoothCamTarget);

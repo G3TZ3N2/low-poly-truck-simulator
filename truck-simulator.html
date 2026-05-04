@@ -44,6 +44,17 @@ canvas { display: block; }
   font-size: 12px; background: rgba(0,0,0,0.5); padding: 2px 8px;
   border-radius: 4px;
 }
+#trailer-pos {
+  position: fixed; bottom: 60px; left: 50%; transform: translateX(-50%);
+  color: #aaa; text-align: center; pointer-events: none; z-index: 10;
+  font-size: 12px; background: rgba(0,0,0,0.4); padding: 4px 12px; border-radius: 4px;
+}
+#minimap {
+  position: fixed; bottom: 20px; right: 20px; width: 160px; height: 160px;
+  background: rgba(0,0,0,0.6); border: 2px solid rgba(255,255,255,0.3);
+  border-radius: 8px; z-index: 10;
+}
+#minimap canvas { border-radius: 6px; }
 </style>
 </head>
 <body>
@@ -64,9 +75,11 @@ canvas { display: block; }
   <div id="speed-label">KM/H</div>
 </div>
 
+<div id="trailer-pos"></div>
 <div id="damage-bar"><div id="damage-fill"></div></div>
 <div id="damage-label">DAMAGE</div>
 <div id="crash-overlay"></div>
+<div id="minimap"></div>
 
 <script type="importmap">
 {
@@ -82,9 +95,9 @@ import * as THREE from 'three';
 // ─── SCENE SETUP ───────────────────────────────────────────
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x87CEEB);
-scene.fog = new THREE.FogExp2(0x87CEEB, 0.0018);
+scene.fog = new THREE.FogExp2(0x87CEEB, 0.0012);
 
-const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 2000);
+const camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.5, 3000);
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -100,11 +113,11 @@ const sunLight = new THREE.DirectionalLight(0xffffff, 1.2);
 sunLight.position.set(50, 80, 30);
 sunLight.castShadow = true;
 sunLight.shadow.mapSize.set(4096, 4096);
-sunLight.shadow.camera.left = -100;
-sunLight.shadow.camera.right = 100;
-sunLight.shadow.camera.top = -100;
-sunLight.shadow.camera.bottom = 100;
-sunLight.shadow.camera.far = 200;
+sunLight.shadow.camera.left = -150;
+sunLight.shadow.camera.right = 150;
+sunLight.shadow.camera.top = -150;
+sunLight.shadow.camera.bottom = 150;
+sunLight.shadow.camera.far = 400;
 scene.add(sunLight);
 
 const hemiLight = new THREE.HemisphereLight(0x87CEEB, 0x556B2F, 0.4);
@@ -123,19 +136,22 @@ const matHeadlight = new THREE.MeshStandardMaterial({ color: 0xFFFFCC, emissive:
 const matTaillight = new THREE.MeshStandardMaterial({ color: 0xFF0000, emissive: 0xFF0000, emissiveIntensity: 0.2 });
 const matGrill = new THREE.MeshStandardMaterial({ color: 0x444444, roughness: 0.6, metalness: 0.5 });
 const matRoad = new THREE.MeshStandardMaterial({ color: 0x333333, roughness: 0.9 });
+const matRoadSecondary = new THREE.MeshStandardMaterial({ color: 0x3a3a3a, roughness: 0.9 });
 const matGrass = new THREE.MeshStandardMaterial({ color: 0x4a7c3f, roughness: 1.0 });
 const matTree = new THREE.MeshStandardMaterial({ color: 0x2d5a1e, roughness: 0.8 });
 const matTrunk = new THREE.MeshStandardMaterial({ color: 0x5c3a1e, roughness: 0.9 });
 const matBuilding = new THREE.MeshStandardMaterial({ color: 0x888888, roughness: 0.7 });
 const matRoof = new THREE.MeshStandardMaterial({ color: 0x666666, roughness: 0.7 });
+const matCurb = new THREE.MeshStandardMaterial({ color: 0xAAAAAA, roughness: 0.8 });
+const matSign = new THREE.MeshStandardMaterial({ color: 0x22AA22, roughness: 0.6 });
 
 // ─── GROUND ────────────────────────────────────────────────
-const ground = new THREE.Mesh(new THREE.PlaneGeometry(2000, 2000, 40, 40), matGrass);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000, 60, 60), matGrass);
 ground.rotation.x = -Math.PI / 2;
 ground.receiveShadow = true;
 scene.add(ground);
 
-// Road
+// ─── ROAD SYSTEM ───────────────────────────────────────────
 function createRoad(x, z, w, l, rotY = 0) {
   const geo = new THREE.PlaneGeometry(w, l, 1, 1);
   const mesh = new THREE.Mesh(geo, matRoad);
@@ -146,19 +162,20 @@ function createRoad(x, z, w, l, rotY = 0) {
   scene.add(mesh);
   // Lane markings
   const lineMat = new THREE.MeshStandardMaterial({ color: 0xFFFFFF, roughness: 0.8 });
+  const dashMat = new THREE.MeshStandardMaterial({ color: 0xDDDD00, roughness: 0.8 });
+  // Center dashed line
   for (let i = -l/2 + 10; i < l/2 - 10; i += 8) {
     const dash = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 4), lineMat);
     dash.rotation.x = -Math.PI / 2;
     dash.rotation.z = rotY;
-    const offset = i + l/2 - l/2;
     if (rotY === 0) {
-      dash.position.set(x, 0.02, offset);
+      dash.position.set(x, 0.02, i);
     } else {
-      dash.position.set(offset, 0.02, z);
+      dash.position.set(i, 0.02, z);
     }
     scene.add(dash);
   }
-  // Road edges
+  // Shoulder lines
   const edgeMat = new THREE.MeshStandardMaterial({ color: 0xCCCCCC, roughness: 0.8 });
   for (let side of [-1, 1]) {
     const edge = new THREE.Mesh(new THREE.PlaneGeometry(0.15, l), edgeMat);
@@ -171,64 +188,130 @@ function createRoad(x, z, w, l, rotY = 0) {
     }
     scene.add(edge);
   }
+  // Left dashed line for multi-lane roads
+  if (w > 16) {
+    for (let i = -l/2 + 10; i < l/2 - 10; i += 6) {
+      const dash = new THREE.Mesh(new THREE.PlaneGeometry(0.25, 3), dashMat);
+      dash.rotation.x = -Math.PI / 2;
+      dash.rotation.z = rotY;
+      if (rotY === 0) {
+        dash.position.set(x - w/6, 0.02, i);
+        dash.position.set(x + w/6, 0.02, i);
+      } else {
+        dash.position.set(i, 0.02, z - w/6);
+        dash.position.set(i, 0.02, z + w/6);
+      }
+      scene.add(dash);
+    }
+  }
 }
 
-createRoad(0, 0, 16, 600, 0);
-createRoad(0, 0, 16, 600, Math.PI / 2);
-// Cross roads
-createRoad(50, 50, 12, 200, Math.PI / 4);
-createRoad(-50, -50, 12, 200, -Math.PI / 4);
-// Highway loop
-for (let i = 0; i < 8; i++) {
-  const angle = (i / 8) * Math.PI * 2;
-  const radius = 180;
-  const x = Math.cos(angle) * radius;
-  const z = Math.sin(angle) * radius;
-  const nx = Math.cos(angle + Math.PI/2) * 14;
-  const nz = Math.sin(angle + Math.PI/2) * 14;
-  createRoad(x + nx, z + nz, 28, 120, angle + Math.PI/2);
+// Long highway north-south (our main track)
+createRoad(0, 0, 36, 4000, 0);
+// Highway goes through center - the player starts at origin and drives north (+Z)
+
+// East-west cross roads at intervals
+const crossPositions = [-800, -400, -100, 200, 500, 800, 1100, 1400, 1700, 2000];
+crossPositions.forEach(cz => {
+  createRoad(0, cz, 24, 800, Math.PI / 2);
+});
+
+// Parallel service road
+createRoad(-40, 0, 12, 4000, 0);
+// Median strip
+const medianGeo = new THREE.PlaneGeometry(4, 4000);
+const median = new THREE.Mesh(medianGeo, new THREE.MeshStandardMaterial({ color: 0x556B2F, roughness: 1 }));
+median.rotation.x = -Math.PI / 2;
+median.position.set(-2, 0.02, 0);
+scene.add(median);
+
+// ─── SIDEWALKS AND CURBS along highway ─────────────────────
+for (let side of [-1, 1]) {
+  for (let z = -1900; z < 2000; z += 20) {
+    const curb = new THREE.Mesh(
+      new THREE.BoxGeometry(0.4, 0.2, 1.5),
+      matCurb
+    );
+    curb.position.set(side * 19, 0.1, z);
+    scene.add(curb);
+  }
 }
 
-// ─── COLLISION OBJECTS ─────────────────────────────────────
+// ─── COLLISION SYSTEM ──────────────────────────────────────
 const obstacles = [];
+
+function addObstacle(pos, radius, mesh) {
+  obstacles.push({ pos: new THREE.Vector3(pos.x, 0, pos.z), radius });
+  if (mesh) { scene.add(mesh); return mesh; }
+  return null;
+}
+
+// ─── BUILDINGS ─────────────────────────────────────────────
 const buildingObstacles = [];
 
-function addObstacle(pos, radius, type = 'box') {
-  obstacles.push({ pos: new THREE.Vector3(pos.x, 0, pos.z), radius, type });
-}
-
-// Buildings
-function createBuilding(x, z, w, d, h) {
+function createBuilding(x, z, w, d, h, color) {
   const geo = new THREE.BoxGeometry(w, h, d);
-  const mesh = new THREE.Mesh(geo, matBuilding.clone());
-  mesh.material.color.setHSL(Math.random() * 0.1 + 0.5, 0.1, 0.3 + Math.random() * 0.3);
+  const mat = new THREE.MeshStandardMaterial({
+    color: color || new THREE.Color().setHSL(Math.random() * 0.1 + 0.5, 0.1, 0.35 + Math.random() * 0.25),
+    roughness: 0.7
+  });
+  const mesh = new THREE.Mesh(geo, mat);
   mesh.position.set(x, h/2, z);
   mesh.castShadow = true;
   mesh.receiveShadow = true;
   scene.add(mesh);
+
+  // Roof
   const roofGeo = new THREE.BoxGeometry(w + 1, 1, d + 1);
   const roof = new THREE.Mesh(roofGeo, matRoof);
   roof.position.set(x, h + 0.5, z);
   roof.castShadow = true;
   scene.add(roof);
-  const hw = w/2 + 1, hd = d/2 + 1;
-  addObstacle(new THREE.Vector3(x, 0, z), Math.max(hw, hd), 'box');
-  buildingObstacles.push({ mesh, minX: x - hw, maxX: x + hw, minZ: z - hd, maxZ: z + hd });
-}
 
-// Create city blocks
-for (let gx = -3; gx <= 3; gx++) {
-  for (let gz = -3; gz <= 3; gz++) {
-    if (Math.abs(gx) <= 1 && Math.abs(gz) <= 1) continue; // Leave center open
-    if (Math.random() < 0.3) continue; // Some gaps
-    const bx = gx * 60 + (Math.random() - 0.5) * 10;
-    const bz = gz * 60 + (Math.random() - 0.5) * 10;
-    if (Math.abs(bx) < 10 && Math.abs(bz) < 10) continue;
-    createBuilding(bx, bz, 8 + Math.random() * 12, 8 + Math.random() * 12, 10 + Math.random() * 25);
+  // Windows (decorative)
+  const winMat = new THREE.MeshStandardMaterial({ color: 0xAADDFF, roughness: 0.1, metalness: 0.3, transparent: true, opacity: 0.4 });
+  for (let wy = 3; wy < h - 2; wy += 5) {
+    for (let wx = -w/2 + 2; wx < w/2; wx += 4) {
+      const win = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 2), winMat);
+      win.position.set(x + wx, wy, z + d/2 + 0.01);
+      scene.add(win);
+      const win2 = win.clone();
+      win2.position.z = z - d/2 - 0.01;
+      win2.rotation.y = Math.PI;
+      scene.add(win2);
+    }
   }
+
+  const hw = w/2 + 1, hd = d/2 + 1;
+  addObstacle(new THREE.Vector3(x, 0, z), Math.max(hw, hd), mesh);
+  buildingObstacles.push({ minX: x - hw, maxX: x + hw, minZ: z - hd, maxZ: z + hd, mesh });
 }
 
-// Trees
+// Industrial/commercial buildings along highway sides
+function createIndustrialBuilding(x, z) {
+  const w = 12 + Math.random() * 15;
+  const d = 10 + Math.random() * 12;
+  const h = 8 + Math.random() * 12;
+  createBuilding(x, z, w, d, h);
+}
+
+// Buildings west of highway
+for (let z = -1800; z < 1900; z += 80 + Math.random() * 40) {
+  const x = -55 - Math.random() * 80;
+  if (Math.abs(z) < 30) continue;
+  if (crossPositions.some(cz => Math.abs(z - cz) < 20)) continue;
+  createIndustrialBuilding(x, z);
+}
+
+// Buildings east of highway
+for (let z = -1700; z < 2000; z += 80 + Math.random() * 40) {
+  const x = 55 + Math.random() * 80;
+  if (Math.abs(z) < 30) continue;
+  if (crossPositions.some(cz => Math.abs(z - cz) < 20)) continue;
+  createIndustrialBuilding(x, z);
+}
+
+// ─── TREES ─────────────────────────────────────────────────
 function createTree(x, z) {
   const trunkGeo = new THREE.CylinderGeometry(0.3, 0.5, 3, 6);
   const trunk = new THREE.Mesh(trunkGeo, matTrunk);
@@ -241,47 +324,155 @@ function createTree(x, z) {
   crown.position.set(x, 5.5, z);
   crown.castShadow = true;
   scene.add(crown);
-  addObstacle(new THREE.Vector3(x, 0, z), 3, 'circle');
+  addObstacle(new THREE.Vector3(x, 0, z), 3, crown);
 }
 
-for (let i = 0; i < 120; i++) {
-  const tx = (Math.random() - 0.5) * 800;
-  const tz = (Math.random() - 0.5) * 800;
-  if (Math.abs(tx) < 12 || Math.abs(tz) < 12) continue;
+// Trees along highway in clusters
+function createTreeCluster(x, z, count) {
+  for (let i = 0; i < count; i++) {
+    createTree(x + (Math.random()-0.5) * 12, z + (Math.random()-0.5) * 8);
+  }
+}
+
+// Forest patches
+for (let z = -2000; z < 2000; z += 100 + Math.random() * 60) {
+  const side = Math.random() > 0.5 ? 1 : -1;
+  createTreeCluster(side * (100 + Math.random() * 100), z, 5 + Math.floor(Math.random() * 8));
+}
+
+// Scattered trees across the landscape (away from roads)
+for (let i = 0; i < 300; i++) {
+  const tx = (Math.random() - 0.5) * 3000;
+  const tz = (Math.random() - 0.5) * 4000;
+  // Avoid roads
+  if (Math.abs(tx) < 25 && Math.abs(tz) < 2100) continue;
+  if (Math.abs(tx + 40) < 10 && Math.abs(tz) < 2100) continue;
+  if (crossPositions.some(cpz => Math.abs(tz - cpz) < 45 && Math.abs(tx) < 50)) continue;
   createTree(tx, tz);
 }
 
-// Cones / barriers at intersections
-function createCone(x, z, rot = 0) {
-  const coneGeo = new THREE.ConeGeometry(0.4, 1, 6);
-  const coneMat = new THREE.MeshStandardMaterial({ color: 0xFF6600, roughness: 0.6 });
-  const cone = new THREE.Mesh(coneGeo, coneMat);
-  cone.position.set(x, 0.5, z);
-  cone.rotation.y = rot;
-  cone.castShadow = true;
-  scene.add(cone);
-  addObstacle(new THREE.Vector3(x, 0, z), 1, 'circle');
+// ─── ROAD SIGNS ────────────────────────────────────────────
+function createSign(x, z, facing) {
+  const pole = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.08, 0.1, 4, 6),
+    matChassis
+  );
+  pole.position.set(x, 2, z);
+  scene.add(pole);
+  const board = new THREE.Mesh(
+    new THREE.BoxGeometry(3, 1.5, 0.1),
+    matSign
+  );
+  const dir = facing * (Math.PI / 2);
+  board.position.set(x, 4, z);
+  board.rotation.y = dir;
+  scene.add(board);
 }
-for (let i = -1; i <= 1; i += 2) {
-  createCone(i * 8, -2, i * 0.5);
-  createCone(i * 8, 2, i * 0.5);
-  createCone(-2, i * 8, i * 0.5 + Math.PI/2);
-  createCone(2, i * 8, i * 0.5 + Math.PI/2);
+createSign(20, -200, -1);
+createSign(20, 200, -1);
+createSign(20, 600, -1);
+createSign(20, 1000, -1);
+createSign(20, 1400, -1);
+createSign(-20, -100, 1);
+createSign(-20, 400, 1);
+createSign(-20, 800, 1);
+
+// ─── HIGHWAY LIGHTS / POLES ────────────────────────────────
+function createStreetPole(x, z) {
+  const pole = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.06, 0.08, 8, 6),
+    matChassis
+  );
+  pole.position.set(x, 4, z);
+  scene.add(pole);
+  const arm = new THREE.Mesh(
+    new THREE.BoxGeometry(4, 0.1, 0.1),
+    matChassis
+  );
+  arm.position.set(x - (x > 0 ? 2 : -2), 8, z);
+  scene.add(arm);
+  const light = new THREE.Mesh(
+    new THREE.BoxGeometry(0.5, 0.2, 1),
+    new THREE.MeshStandardMaterial({ color: 0xFFF5CC, emissive: 0xFFF5CC, emissiveIntensity: 0.5 })
+  );
+  const lx = x - (x > 0 ? 3.5 : -3.5);
+  light.position.set(lx, 7.8, z);
+  scene.add(light);
+  const pl = new THREE.PointLight(0xFFF5CC, 0.5, 25);
+  pl.position.set(lx, 7.5, z);
+  scene.add(pl);
 }
+
+for (let z = -1900; z < 2000; z += 60) {
+  if (crossPositions.some(cpz => Math.abs(z - cpz) < 10)) continue;
+  createStreetPole(-18, z);
+  createStreetPole(18, z);
+}
+
+// ─── TRUCK OFF-ROAD OBSTACLES (barrels, barriers) ─────────
+function createBarrel(x, z) {
+  const barrel = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.4, 0.4, 0.8, 8),
+    new THREE.MeshStandardMaterial({ color: 0x8B4513, roughness: 0.7 })
+  );
+  barrel.position.set(x, 0.4, z);
+  barrel.castShadow = true;
+  scene.add(barrel);
+  addObstacle(new THREE.Vector3(x, 0, z), 1, barrel);
+}
+
+// Random barrels on shoulders
+for (let z = -1800; z < 1900; z += 40 + Math.random() * 30) {
+  if (Math.random() > 0.3) continue;
+  const side = Math.random() > 0.5 ? 1 : -1;
+  createBarrel(side * (10 + Math.random() * 6), z);
+}
+
+// Construction barriers
+function createBarrier(x, z, rot = 0) {
+  const barrier = new THREE.Mesh(
+    new THREE.BoxGeometry(2, 0.8, 0.3),
+    new THREE.MeshStandardMaterial({ color: 0xFF6600, roughness: 0.6 })
+  );
+  barrier.position.set(x, 0.4, z);
+  barrier.rotation.y = rot;
+  barrier.castShadow = true;
+  scene.add(barrier);
+  addObstacle(new THREE.Vector3(x, 0, z), 1.5, barrier);
+  // Stripes
+  for (let i = -0.8; i <= 0.8; i += 0.4) {
+    const stripe = new THREE.Mesh(
+      new THREE.BoxGeometry(0.2, 0.85, 0.31),
+      new THREE.MeshStandardMaterial({ color: 0xFFFFFF, roughness: 0.6 })
+    );
+    stripe.position.set(x + i * Math.cos(rot), 0.4, z - i * Math.sin(rot));
+    scene.add(stripe);
+  }
+}
+
+// Some construction zones on highway
+createBarrier(8, 350);
+createBarrier(10, 355);
+createBarrier(-9, -500);
+createBarrier(-8, -505);
+createBarrier(6, 800);
+createBarrier(9, 1100);
+createBarrier(10, 1105);
+createBarrier(-7, 1300);
 
 // ─── LOW-POLY SEMI TRUCK ───────────────────────────────────
 const truckGroup = new THREE.Group();
 
-// ── Cab ──
+// Cab — the front of the truck, points in +X direction in model space
 const cabGroup = new THREE.Group();
 
-// Cab main body (low-poly box with chamfered look)
+// Cab body
 const cabBody = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.4, 2.2), matTruckBody);
-cabBody.position.y = 1.1;
+cabBody.position.set(0, 1.1, 0);
 cabBody.castShadow = true;
 cabGroup.add(cabBody);
 
-// Cab top (sloped hood)
+// Hood (sloped front)
 const hoodGeo = new THREE.BoxGeometry(2.2, 0.3, 1.0);
 const hood = new THREE.Mesh(hoodGeo, matCabTop);
 hood.position.set(0.5, 1.75, 0);
@@ -294,7 +485,7 @@ windshield.position.set(0.8, 1.7, 1.12);
 windshield.rotation.x = -0.1;
 cabGroup.add(windshield);
 
-// Windshield top
+// Windshield top / sun visor
 const windTop = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.05, 0.6), matCabTop);
 windTop.position.set(0.8, 2.15, 0.8);
 windTop.rotation.x = -0.3;
@@ -331,7 +522,7 @@ fairing.rotation.z = 0.15;
 fairing.castShadow = true;
 cabGroup.add(fairing);
 
-// Exhaust stacks (behind cab)
+// Exhaust stacks
 for (let side of [-1, 1]) {
   const stack = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 1.2, 6), matChassis);
   stack.position.set(-0.3, 2.2, side * 0.7);
@@ -348,10 +539,9 @@ for (let side of [-1, 1]) {
   cabGroup.add(mirror);
 }
 
-cabGroup.position.set(0, 0, 0);
 truckGroup.add(cabGroup);
 
-// ── Trailer ──
+// ── TRAILER ───────────────────────────────────────────────
 const trailerGroup = new THREE.Group();
 
 // Trailer body
@@ -360,7 +550,7 @@ trailerBody.position.set(-5.5, 2.0, 0);
 trailerBody.castShadow = true;
 trailerGroup.add(trailerBody);
 
-// Trailer front (aerodynamic nose)
+// Trailer front cone
 const trailerNose = new THREE.Mesh(new THREE.BoxGeometry(0.5, 2.6, 2.2), matTrailer);
 trailerNose.position.set(-1.45, 2.1, 0);
 trailerNose.castShadow = true;
@@ -371,29 +561,42 @@ const stripe = new THREE.Mesh(new THREE.BoxGeometry(7.5, 0.15, 2.42), matTrailer
 stripe.position.set(-5.5, 1.8, 0);
 trailerGroup.add(stripe);
 
-// Trailer rear
+// Safety stripe
+const stripe2 = new THREE.Mesh(new THREE.BoxGeometry(7.5, 0.08, 2.42), matTrailerStripe);
+stripe2.position.set(-5.5, 0.6, 0);
+trailerGroup.add(stripe2);
+
+// Trailer rear lights
 for (let side of [-1, 1]) {
   const rearLight = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.3, 0.3), matTaillight);
   rearLight.position.set(-9.5, 1.5, side * 0.8);
   trailerGroup.add(rearLight);
 }
+// Middle rear light
+const midRear = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.15, 0.15), matTaillight);
+midRear.position.set(-9.5, 1.5, 0);
+trailerGroup.add(midRear);
 
-// Trailer landing gears
+// Landing gears
 for (let side of [-1, 1]) {
   const leg = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.8, 0.1), matChassis);
   leg.position.set(-2.0, 0.4, side * 1.0);
   trailerGroup.add(leg);
 }
 
-// Fifth wheel / kingpin connection
+// Fifth wheel
 const kingpin = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.3, 8), matChassis);
 kingpin.position.set(-1.0, 1.0, 0);
 trailerGroup.add(kingpin);
 
-trailerGroup.position.set(0, 0, 0);
+// Rear bumper of trailer
+const trailBumper = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.4, 2.4), matChassis);
+trailBumper.position.set(-9.5, 0.5, 0);
+trailerGroup.add(trailBumper);
+
 truckGroup.add(trailerGroup);
 
-// ── Wheels ──
+// ── WHEELS ────────────────────────────────────────────────
 const wheels = [];
 function createWheel() {
   const wheelGroup = new THREE.Group();
@@ -406,10 +609,15 @@ function createWheel() {
   const hub = new THREE.Mesh(hubGeo, matHubcap);
   hub.rotation.z = Math.PI / 2;
   wheelGroup.add(hub);
+  // Rim detail
+  const rimGeo = new THREE.CylinderGeometry(0.3, 0.3, 0.36, 8);
+  const rim = new THREE.Mesh(rimGeo, new THREE.MeshStandardMaterial({ color: 0x444444, roughness: 0.7 }));
+  rim.rotation.z = Math.PI / 2;
+  wheelGroup.add(rim);
   return wheelGroup;
 }
 
-// Cab wheels (2 axles)
+// Cab front wheels (steerable)
 for (let side of [-1, 1]) {
   const w = createWheel();
   w.position.set(1.0, 0.45, side * 1.3);
@@ -417,50 +625,147 @@ for (let side of [-1, 1]) {
   truckGroup.add(w);
   wheels.push(w);
 }
-// Front trailer wheels (2 axles)
-for (let side of [-1, 1]) {
-  const w = createWheel();
-  w.position.set(-2.2, 0.45, side * 1.3);
-  w.userData = { steer: false, axle: 'trailer1' };
-  truckGroup.add(w);
-  wheels.push(w);
-}
-// Rear trailer wheels (2 axles)
-for (let side of [-1, 1]) {
-  const w = createWheel();
-  w.position.set(-5.5, 0.45, side * 1.3);
-  w.userData = { steer: false, axle: 'trailer2' };
-  truckGroup.add(w);
-  wheels.push(w);
-}
-// More trailer wheels
-for (let side of [-1, 1]) {
-  const w = createWheel();
-  w.position.set(-7.0, 0.45, side * 1.3);
-  w.userData = { steer: false, axle: 'trailer3' };
-  truckGroup.add(w);
-  wheels.push(w);
+// Trailer wheels
+const trailerWheelPositions = [-2.2, -5.5, -7.0];
+trailerWheelPositions.forEach(px => {
+  for (let side of [-1, 1]) {
+    const w = createWheel();
+    w.position.set(px, 0.45, side * 1.3);
+    w.userData = { steer: false };
+    truckGroup.add(w);
+    wheels.push(w);
+  }
+});
+
+// ─── TRAFFIC VEHICLES ─────────────────────────────────────
+const trafficVehicles = [];
+const trafficColors = [0x2244AA, 0x22AA22, 0xCCAA22, 0xAA2222, 0x444444, 0xCC8844, 0x4488CC, 0x888888];
+
+function createSedan(x, z, color) {
+  const group = new THREE.Group();
+  const mat = new THREE.MeshStandardMaterial({ color: color, roughness: 0.5, metalness: 0.3 });
+
+  // Body
+  const body = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.6, 4.0), mat);
+  body.position.set(0, 0.5, 0);
+  body.castShadow = true;
+  group.add(body);
+
+  // Roof
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.5, 2.0), mat);
+  roof.position.set(0, 1.05, -0.3);
+  roof.castShadow = true;
+  group.add(roof);
+
+  // Windshield
+  const ws = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.45, 0.05), matWindow);
+  ws.position.set(0, 0.9, 0.75);
+  ws.rotation.x = 0.3;
+  group.add(ws);
+
+  // Headlights
+  for (let s of [-1, 1]) {
+    const hl = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.15, 0.2), matHeadlight);
+    hl.position.set(0.7, 0.4, 2.0);
+    group.add(hl);
+    const hl2 = hl.clone();
+    hl2.position.x = -0.7;
+    group.add(hl2);
+  }
+
+  // Taillights
+  for (let s of [-1, 1]) {
+    const tl = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.15, 0.2), matTaillight);
+    tl.position.set(0.7, 0.4, -2.0);
+    group.add(tl);
+    const tl2 = tl.clone();
+    tl2.position.x = -0.7;
+    group.add(tl2);
+  }
+
+  // Wheels
+  for (let wx of [-0.7, 0.7]) {
+    for (let wz of [-1.2, 1.2]) {
+      const w = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.25, 6), matWheel);
+      w.rotation.z = Math.PI / 2;
+      w.position.set(wx, 0.3, wz);
+      group.add(w);
+    }
+  }
+
+  group.position.set(x, 0, z);
+  return { group, x, z, mesh: group };
 }
 
-scene.add(truckGroup);
+// Create traffic lanes
+// Highway goes along Z axis. Lanes: lanes at x = -6, -2, 2, 6 (for southbound = moving -Z)
+// And x = -22, -26, -30, -34 (for northbound = moving +Z on other side)
+
+function spawnTraffic() {
+  const allVehicles = [];
+
+  // Northbound lanes (moving +Z)
+  const northLanes = [-22, -26, -30, -34];
+  for (let lane of northLanes) {
+    const numCars = 12;
+    for (let i = 0; i < numCars; i++) {
+      const z = -2000 + Math.random() * 4000;
+      const color = trafficColors[Math.floor(Math.random() * trafficColors.length)];
+      const sedan = createSedan(lane, z, color);
+      sedan.speed = 15 + Math.random() * 10; // m/s, 54-90 km/h
+      sedan.dir = 1; // +Z
+      sedan.laneX = lane;
+      allVehicles.push(sedan);
+    }
+  }
+
+  // Southbound lanes (moving -Z)
+  const southLanes = [-6, -2, 2, 6];
+  for (let lane of southLanes) {
+    const numCars = 10;
+    for (let i = 0; i < numCars; i++) {
+      const z = -2000 + Math.random() * 4000;
+      const color = trafficColors[Math.floor(Math.random() * trafficColors.length)];
+      const sedan = createSedan(lane, z, color);
+      sedan.speed = 12 + Math.random() * 10; // m/s, 43-80 km/h
+      sedan.dir = -1; // -Z
+      sedan.laneX = lane;
+      allVehicles.push(sedan);
+    }
+  }
+
+  return allVehicles;
+}
+
+// ─── TRAILER PHYSICS ──────────────────────────────────────
+// Simple joint physics: trailer follows cab with spring-like connection
+const trailerPhysics = {
+  pivotX: -1.0,  // world X relative to cab at angle=0
+  pivotZ: 0,      // world Z relative to cab at angle=0
+  jointX: 0,      // current trailer world X
+  jointZ: 0,      // current trailer world Z
+  jointAngle: 0,  // current trailer angle
+  stiffness: 2.0,
+  damping: 0.85,
+};
 
 // ─── PHYSICS STATE ─────────────────────────────────────────
 const physics = {
   x: 0, z: 0,
-  angle: 0, // radians, 0 = facing +z
-  speed: 0, // m/s
+  angle: 0,     // heading in radians. angle=0 points along +X (truck model front)
+  speed: 0,
   steerAngle: 0,
   damage: 0,
-  maxSpeed: 35, // m/s ≈ 126 km/h
+  maxSpeed: 40, // m/s ≈ 144 km/h
   maxReverseSpeed: -12,
-  acceleration: 18, // m/s²
+  acceleration: 15, // m/s²
   brakingForce: 25,
   friction: 0.97,
-  steerSpeed: 2.5,
-  maxSteer: 0.7, // radians
-  steerReturn: 3.0,
-  handbrakeFriction: 0.92,
-  wheelBase: 3.8, // truck wheelbase for steering geometry
+  steerSpeed: 2.8,
+  maxSteer: 0.65,
+  steerReturn: 3.2,
+  handbrakeFriction: 0.91,
+  wheelBase: 4.2,
 };
 
 // ─── INPUT ─────────────────────────────────────────────────
@@ -468,53 +773,85 @@ const keys = {};
 document.addEventListener('keydown', (e) => {
   keys[e.code] = true;
   if (e.code === 'KeyC') { cameraMode = (cameraMode + 1) % 3; }
+  if (e.code === 'KeyR') { resetTruck(); }
 });
 document.addEventListener('keyup', (e) => { keys[e.code] = false; });
 
+function resetTruck() {
+  physics.x = 0;
+  physics.z = 0;
+  physics.angle = Math.PI / 2; // facing north (+Z)
+  physics.speed = 0;
+  physics.steerAngle = 0;
+  physics.damage = 0;
+  document.getElementById('damage-fill').style.width = '0%';
+}
+
 // ─── CAMERA ────────────────────────────────────────────────
-let cameraMode = 0; // 0 = chase, 1 = distant chase, 2 = cockpit
-const cameraStates = [
-  { offset: new THREE.Vector3(0, 6, -14), lookAhead: 8 },
-  { offset: new THREE.Vector3(0, 14, -28), lookAhead: 15 },
-  { offset: new THREE.Vector3(0, 2.5, 0.5), lookAhead: 0 },
-];
+let cameraMode = 0;
+let smoothCamPos = new THREE.Vector3();
+let smoothCamTarget = new THREE.Vector3();
+smoothCamPos.set(0, 8, -20);
+smoothCamTarget.set(0, 1, 10);
+
+// Camera targets relative to the truck: behind the cab, looking forward
+const cameraOffset = new THREE.Vector3(0, 7, -22);    // behind the truck
+const cameraDistantOffset = new THREE.Vector3(0, 16, -40);
+const cameraCockpitOffset = new THREE.Vector3(0, 2.8, 0.5);
+const cameraLookAhead = 30;
+const cameraDistantLookAhead = 60;
+const cameraCockpitLookAhead = 15;
 
 function updateCamera() {
-  const state = cameraStates[cameraMode];
-  const px = Math.cos(physics.angle);
-  const pz = Math.sin(physics.angle);
-  const pos = new THREE.Vector3(
-    physics.x + px * state.offset.x - pz * state.offset.z,
-    physics.y || 0 + state.offset.y,
-    physics.z + px * state.offset.z + pz * state.offset.z
-  );
+  let offset, lookAhead;
 
-  // Fix camera position
-  pos.set(
-    physics.x + state.offset.x * Math.cos(physics.angle) - state.offset.z * Math.sin(physics.angle),
-    state.offset.y,
-    physics.z + state.offset.x * Math.sin(physics.angle) + state.offset.z * Math.cos(physics.angle)
-  );
+  if (cameraMode === 0) {
+    offset = cameraOffset;
+    lookAhead = cameraLookAhead;
+  } else if (cameraMode === 1) {
+    offset = cameraDistantOffset;
+    lookAhead = cameraDistantLookAhead;
+  } else {
+    offset = cameraCockpitOffset;
+    lookAhead = cameraCockpitLookAhead;
+  }
 
-  const target = new THREE.Vector3(
-    physics.x + px * state.lookAhead,
-    1.5,
-    physics.z + pz * state.lookAhead
-  );
+  // Truck heading direction (unit vector in world space)
+  const heading = new THREE.Vector3(Math.cos(physics.angle), 0, Math.sin(physics.angle));
+  // "Right" vector
+  const right = new THREE.Vector3(-Math.sin(physics.angle), 0, Math.cos(physics.angle));
 
-  camera.position.lerp(pos, 0.08);
-  camera.lookAt(target);
+  // Camera target: offset behind truck in local space, transformed to world
+  const camPos = new THREE.Vector3()
+    .copy(heading)
+    .multiplyScalar(-offset.z)    // -offset.z moves behind the truck
+    .add(new THREE.Vector3().copy(right).multiplyScalar(offset.x));
+  camPos.y = offset.y;
+  camPos.add(new THREE.Vector3(physics.x, 0, physics.z));
+
+  // Look target: ahead of truck
+  const lookTarget = new THREE.Vector3()
+    .copy(heading)
+    .multiplyScalar(lookAhead)
+    .add(new THREE.Vector3(physics.x, 1.5, physics.z));
+
+  // Smooth follow
+  smoothCamPos.lerp(camPos, 0.06);
+  smoothCamTarget.lerp(lookTarget, 0.1);
+
+  camera.position.copy(smoothCamPos);
+  camera.lookAt(smoothCamTarget);
 }
 
 // ─── SKID MARKS ────────────────────────────────────────────
 const skidMarks = [];
 function addSkidMark(x, z, angle) {
-  if (skidMarks.length > 500) {
+  if (skidMarks.length > 600) {
     const old = skidMarks.shift();
     scene.remove(old.mesh);
   }
-  const geo = new THREE.PlaneGeometry(0.2, 1.5);
-  const mat = new THREE.MeshBasicMaterial({ color: 0x111111, transparent: true, opacity: 0.4 });
+  const geo = new THREE.PlaneGeometry(0.15, 1.8);
+  const mat = new THREE.MeshBasicMaterial({ color: 0x111111, transparent: true, opacity: 0.35 });
   const mesh = new THREE.Mesh(geo, mat);
   mesh.rotation.x = -Math.PI / 2;
   mesh.rotation.z = angle;
@@ -525,65 +862,60 @@ function addSkidMark(x, z, angle) {
 
 // ─── COLLISION DETECTION ───────────────────────────────────
 function checkCollision(newX, newZ) {
-  const truckRadius = 3.5; // generous radius for the full truck+trailer
+  // Simple circle-based collision
+  const truckRadius = 3.0;
   for (const obs of obstacles) {
     const dx = newX - obs.pos.x;
     const dz = newZ - obs.pos.z;
     const dist = Math.sqrt(dx * dx + dz * dz);
-    if (dist < truckRadius + obs.radius) {
-      return { collided: true, obs, dx, dz, dist, impactSpeed: Math.abs(physics.speed) };
+    if (dist < truckRadius + obs.radius * 0.7) {
+      return {
+        collided: true,
+        dx, dz, dist,
+        impactSpeed: Math.abs(physics.speed),
+        obsPos: obs.pos.clone()
+      };
     }
   }
   // Building collision
   for (const b of buildingObstacles) {
     if (newX > b.minX && newX < b.maxX && newZ > b.minZ && newZ < b.maxZ) {
-      // Determine exit direction
       const cx = (b.minX + b.maxX) / 2;
       const cz = (b.minZ + b.maxZ) / 2;
-      const pushX = Math.abs(newX - b.minX) < Math.abs(b.maxX - newX) ? -(b.minX - newX) : (b.maxX - newX);
-      const pushZ = Math.abs(newZ - b.minZ) < Math.abs(b.maxZ - newZ) ? -(b.minZ - newZ) : (b.maxZ - newZ);
+      const pushX = Math.abs(newX - b.minX) < Math.abs(b.maxX - newX) ? b.minX - newX : b.maxX - newX;
+      const pushZ = Math.abs(newZ - b.minZ) < Math.abs(b.maxZ - newZ) ? b.minZ - newZ : b.maxZ - newZ;
+      const mag = Math.sqrt(pushX*pushX + pushZ*pushZ) || 1;
       return {
-        collided: true, dx: pushX, dz: pushZ, dist: 1,
+        collided: true,
+        dx: pushX / mag,
+        dz: pushZ / mag,
         impactSpeed: Math.abs(physics.speed),
-        fixX: newX + (pushX > 0 ? 0.1 : -0.1),
-        fixZ: newZ + (pushZ > 0 ? 0.1 : -0.1)
+        fixX: newX + pushX,
+        fixZ: newZ + pushZ,
+        obsPos: new THREE.Vector3(cx, 0, cz)
       };
     }
-  }
-  // World boundary
-  if (Math.abs(newX) > 950 || Math.abs(newZ) > 950) {
-    return { collided: true, isWorldEdge: true, impactSpeed: Math.abs(physics.speed) };
   }
   return { collided: false };
 }
 
 function resolveCollision(result) {
-  if (result.isWorldEdge) {
-    physics.x = -Math.sign(physics.x) * 940;
-    physics.z = -Math.sign(physics.z) * 940;
-    physics.speed *= -0.5;
-    addDamage(5);
-    return;
-  }
   if (result.fixX !== undefined) {
     physics.x = result.fixX;
     physics.z = result.fixZ;
     physics.speed *= -0.3;
-    addDamage(3);
-    return;
-  }
-  const pushFactor = 0.5 + Math.random() * 0.5;
-  const pushAngle = Math.atan2(result.dz, result.dx);
-  physics.x = result.obs.pos.x + Math.cos(pushAngle) * (result.obs.radius + 3.5);
-  physics.z = result.obs.pos.z + Math.sin(pushAngle) * (result.obs.radius + 3.5);
-  const impact = result.impactSpeed;
-  if (impact > 5) {
-    addDamage(impact * 0.8);
-    physics.speed *= -0.3;
   } else {
-    physics.speed *= 0.7;
+    const pushAngle = Math.atan2(result.dz, result.dx);
+    const minDist = result.obsPos.length() + 3.0;
+    physics.x = result.obsPos.x + Math.cos(pushAngle) * minDist;
+    physics.z = result.obsPos.z + Math.sin(pushAngle) * minDist;
+    physics.speed *= -0.2;
   }
-  // Show crash flash
+  if (result.impactSpeed > 3) {
+    addDamage(result.impactSpeed * 0.5);
+  } else {
+    addDamage(1);
+  }
   showCrashFlash();
 }
 
@@ -591,13 +923,12 @@ function addDamage(amount) {
   physics.damage = Math.min(100, physics.damage + amount);
   document.getElementById('damage-fill').style.width = physics.damage + '%';
   if (physics.damage >= 100) {
-    // Reset after a moment
     setTimeout(() => {
       physics.damage = 0;
       physics.x = 0;
       physics.z = 0;
       physics.speed = 0;
-      physics.angle = 0;
+      physics.angle = Math.PI / 2;
       document.getElementById('damage-fill').style.width = '0%';
     }, 500);
   }
@@ -607,23 +938,57 @@ function showCrashFlash() {
   const overlay = document.getElementById('crash-overlay');
   overlay.style.display = 'block';
   overlay.style.animation = 'none';
-  overlay.offsetHeight; // reflow
+  overlay.offsetHeight;
   overlay.style.animation = 'flash 0.15s ease-in-out';
   setTimeout(() => { overlay.style.display = 'none'; }, 200);
+}
+
+// ─── TRAILER PHYSICS UPDATE ────────────────────────────────
+function updateTrailer(dt) {
+  const cabAngle = physics.angle;
+  // Pivot point: where the trailer attaches to the cab (fifth wheel)
+  // In model space: pivot is at x=-1.0, z=0 relative to cab origin
+  // In world space:
+  const pivotX = physics.x + Math.cos(cabAngle) * (-1.0);
+  const pivotZ = physics.z + Math.sin(cabAngle) * (-1.0);
+
+  // Trailer wants to align behind the cab. It follows the pivot.
+  // Simple: trailer position is pulled toward pivot, then trailer angle is pulled toward cab angle
+  const trailerDX = pivotX - trailerPhysics.jointX;
+  const trailerDZ = pivotZ - trailerPhysics.jointZ;
+
+  // Pull trailer toward cab pivot
+  trailerPhysics.jointX += trailerDX * trailerPhysics.stiffness * dt;
+  trailerPhysics.jointZ += trailerDZ * trailerPhysics.stiffness * dt;
+
+  // Damping
+  trailerPhysics.jointX *= trailerPhysics.damping;
+  trailerPhysics.jointZ *= trailerPhysics.damping;
+
+  // Trailer angle follows cab angle
+  let angleDiff = cabAngle - trailerPhysics.jointAngle;
+  // Normalize
+  while (angleDiff > Math.PI) angleDiff -= Math.PI * 2;
+  while (angleDiff < -Math.PI) angleDiff += Math.PI * 2;
+  trailerPhysics.jointAngle += angleDiff * 1.5 * dt;
+  trailerPhysics.jointAngle *= 0.98;
+
+  // Set trailer position
+  trailerGroup.position.set(trailerPhysics.jointX, 0, trailerPhysics.jointZ);
+  trailerGroup.rotation.y = trailerPhysics.jointAngle;
 }
 
 // ─── UPDATE PHYSICS ────────────────────────────────────────
 let lastTime = performance.now();
 
 function updatePhysics(dt) {
-  // Get inputs
+  // ── Acceleration / Braking ──
   const accel = keys['ArrowUp'] || keys['KeyW'];
   const brake = keys['ArrowDown'] || keys['KeyS'];
   const steerLeft = keys['ArrowLeft'] || keys['KeyA'];
   const steerRight = keys['ArrowRight'] || keys['KeyD'];
   const handbrake = keys['Space'];
 
-  // Acceleration / Braking
   if (accel) {
     physics.speed += physics.acceleration * dt;
   }
@@ -631,22 +996,20 @@ function updatePhysics(dt) {
     if (physics.speed > 1) {
       physics.speed -= physics.brakingForce * dt;
     } else {
-      physics.speed -= physics.acceleration * 0.5 * dt; // Reverse
+      physics.speed -= physics.acceleration * 0.4 * dt;
     }
   }
 
-  // Speed limits
   physics.speed = Math.max(physics.maxReverseSpeed, Math.min(physics.maxSpeed, physics.speed));
 
   // Friction
   if (!accel && !brake) {
     physics.speed *= Math.pow(physics.friction, dt * 60);
-    if (Math.abs(physics.speed) < 0.1) physics.speed = 0;
+    if (Math.abs(physics.speed) < 0.15) physics.speed = 0;
   }
   if (handbrake) {
     physics.speed *= Math.pow(physics.handbrakeFriction, dt * 60);
-    // Skid marks
-    if (Math.abs(physics.speed) > 3) {
+    if (Math.abs(physics.speed) > 3 && (steerLeft || steerRight)) {
       addSkidMark(physics.x, physics.z, physics.angle);
     }
   }
@@ -657,27 +1020,28 @@ function updatePhysics(dt) {
   } else if (steerRight) {
     physics.steerAngle = Math.max(physics.steerAngle - physics.steerSpeed * dt, -physics.maxSteer);
   } else {
-    // Auto-center
-    if (Math.abs(physics.steerAngle) < 0.1) {
+    if (Math.abs(physics.steerAngle) < 0.15) {
       physics.steerAngle = 0;
     } else {
-      physics.steerAngle *= Math.pow(0.9, dt * 60);
+      physics.steerAngle *= Math.pow(0.85, dt * 60);
     }
   }
 
-  // Turning (bicycle model with truck adjustment)
-  if (Math.abs(physics.speed) > 0.1) {
-    const turnRadius = physics.wheelBase / Math.tan(Math.abs(physics.steerAngle)) || 999;
-    const sign = physics.steerAngle > 0 ? 1 : physics.steerAngle < 0 ? -1 : 0;
-    const turnRate = (physics.speed / turnRadius) * sign;
-    physics.angle += turnRate * dt * (physics.speed > 0 ? 1 : -1);
+  // Turning (bicycle model)
+  if (Math.abs(physics.speed) > 0.2) {
+    const turnRadius = Math.abs(physics.wheelBase) / Math.tan(Math.abs(physics.steerAngle));
+    const sign = Math.sign(physics.steerAngle);
+    const turnRate = (physics.speed / (turnRadius || 9999)) * sign;
+    const dir = physics.speed > 0 ? 1 : -1;
+    physics.angle += turnRate * dt * dir;
   } else {
-    physics.steerAngle *= 0.9;
+    physics.steerAngle *= 0.8;
   }
 
-  // Calculate new position
-  const newX = physics.x + Math.sin(physics.angle) * physics.speed * dt;
-  const newZ = physics.z + Math.cos(physics.angle) * physics.speed * dt;
+  // Position update: angle=0 points along +X (matching truck model)
+  // sin/cos swapped from original: cos for X, sin for Z
+  const newX = physics.x + Math.cos(physics.angle) * physics.speed * dt;
+  const newZ = physics.z + Math.sin(physics.angle) * physics.speed * dt;
 
   // Collision check
   const collision = checkCollision(newX, newZ);
@@ -688,11 +1052,15 @@ function updatePhysics(dt) {
     physics.z = newZ;
   }
 
-  // Update truck mesh
+  // ── Update truck mesh ──
+  // Only rotate the cab, the trailer is separate
   truckGroup.position.set(physics.x, 0, physics.z);
-  truckGroup.rotation.y = physics.angle;
+  truckGroup.rotation.y = 0;  // Don't rotate the group itself
 
-  // Wheel rotation
+  // Rotate cab independently to face direction of travel
+  cabGroup.rotation.y = physics.angle;
+
+  // ── Wheels ──
   const wheelRotSpeed = physics.speed * dt * 2;
   wheels.forEach(w => {
     w.children[0].rotation.y += wheelRotSpeed;
@@ -702,44 +1070,172 @@ function updatePhysics(dt) {
     }
   });
 
-  // Cab slight lean on turn
-  cabGroup.rotation.z = -physics.steerAngle * 0.05 * (physics.speed / physics.maxSpeed);
+  // ── Trailer ──
+  updateTrailer(dt);
 
-  // Speed display
+  // ── Cab lean on turn ──
+  cabGroup.rotation.z = -physics.steerAngle * 0.04 * (Math.abs(physics.speed) / physics.maxSpeed);
+
+  // ── Speed display ──
   const kmh = Math.abs(physics.speed) * 3.6;
   document.getElementById('speed').textContent = Math.round(kmh);
 
-  // Brake lights
+  // ── Brake lights ──
   matTaillight.emissiveIntensity = (brake || handbrake) ? 1.5 : 0.2;
 
-  // Skid mark aging
+  // ── Skid mark aging ──
   for (let i = skidMarks.length - 1; i >= 0; i--) {
     skidMarks[i].age += dt;
-    skidMarks[i].mesh.material.opacity = Math.max(0, 0.4 - skidMarks[i].age * 0.02);
+    skidMarks[i].mesh.material.opacity = Math.max(0, 0.35 - skidMarks[i].age * 0.015);
+  }
+
+  // ── Update traffic vehicles ──
+  updateTraffic(dt);
+}
+
+// ─── TRAFFIC VEHICLE UPDATE ────────────────────────────────
+function updateTraffic(dt) {
+  for (const vehicle of trafficVehicles) {
+    vehicle.group.position.z += vehicle.dir * vehicle.speed * dt;
+    vehicle.group.rotation.y = vehicle.dir > 0 ? 0 : Math.PI;
+
+    // Wrap around
+    if (vehicle.group.position.z > 2100) {
+      vehicle.group.position.z = -2000 - Math.random() * 500;
+    }
+    if (vehicle.group.position.z < -2100) {
+      vehicle.group.position.z = 2000 + Math.random() * 500;
+    }
+
+    // Slight lane wandering
+    vehicle.group.position.x = vehicle.laneX + Math.sin(performance.now() * 0.001 + vehicle.x * 0.01) * 0.3;
+
+    // Collision with player truck
+    const dx = vehicle.group.position.x - physics.x;
+    const dz = vehicle.group.position.z - physics.z;
+    const dist = Math.sqrt(dx * dx + dz * dz);
+    if (dist < 3.5) {
+      // Side impact
+      if (Math.abs(physics.speed) > 5) {
+        addDamage(Math.abs(physics.speed) * 0.6);
+        physics.speed *= 0.5;
+        showCrashFlash();
+      }
+      // Bounce traffic car
+      vehicle.speed *= 0.3;
+    }
   }
 }
 
-// ─── SUN TRACKING (time-based) ─────────────────────────────
-let timeOfDay = 0.3; // 0-1 fraction of day
+// ─── SUN TRACKING ──────────────────────────────────────────
+let timeOfDay = 0.3;
 function updateTimeOfDay(dt) {
-  timeOfDay += dt * 0.002;
+  timeOfDay += dt * 0.003;
   if (timeOfDay > 1) timeOfDay -= 1;
   const sunAngle = timeOfDay * Math.PI * 2;
-  sunLight.position.x = Math.cos(sunAngle) * 80;
-  sunLight.position.z = Math.sin(sunAngle) * 80;
+  sunLight.position.x = Math.cos(sunAngle) * 100;
+  sunLight.position.z = Math.sin(sunAngle) * 100;
   const dayFactor = Math.max(0, Math.sin(sunAngle));
-  sunLight.intensity = dayFactor * 1.2;
-  ambientLight.intensity = 0.15 + dayFactor * 0.4;
+  sunLight.intensity = dayFactor * 1.0;
+  ambientLight.intensity = 0.2 + dayFactor * 0.35;
   const skyR = 0.52 + dayFactor * 0.33;
-  const skyG = 0.81 - dayFactor * 0.2;
+  const skyG = 0.75 - dayFactor * 0.15;
   const skyB = 0.92 - dayFactor * 0.2;
   scene.background.setRGB(skyR, skyG, skyB);
   scene.fog.color.setRGB(skyR, skyG, skyB);
 }
 
+// ─── MINIMAP ───────────────────────────────────────────────
+const minimapDiv = document.getElementById('minimap');
+const minimapCanvas = document.createElement('canvas');
+minimapCanvas.width = 160;
+minimapCanvas.height = 160;
+minimapDiv.appendChild(minimapCanvas);
+const minimapCtx = minimapCanvas.getContext('2d');
+
+function updateMinimap() {
+  const ctx = minimapCtx;
+  const w = 160, h = 160;
+  const scale = 0.04;
+
+  ctx.clearRect(0, 0, w, h);
+
+  // Background
+  ctx.fillStyle = 'rgba(30, 50, 30, 0.8)';
+  ctx.fillRect(0, 0, w, h);
+
+  // Center on truck
+  const cx = w / 2;
+  const cz = h / 2;
+
+  // Draw roads
+  ctx.strokeStyle = '#444';
+  ctx.lineWidth = 3;
+  // Highway
+  ctx.beginPath();
+  ctx.moveTo(cx - 200 * scale, 0);
+  ctx.lineTo(cx - 200 * scale, h);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(cx + 200 * scale, 0);
+  ctx.lineTo(cx + 200 * scale, h);
+  ctx.stroke();
+  // Median
+  ctx.fillStyle = '#335533';
+  ctx.fillRect(cx - 40 * scale, 0, 80 * scale, h);
+
+  // Cross roads
+  ctx.strokeStyle = '#555';
+  ctx.lineWidth = 2;
+  crossPositions.forEach(cpz => {
+    const screenZ = cz + (cpz - physics.z) * scale;
+    if (screenZ > -10 && screenZ < h + 10) {
+      ctx.beginPath();
+      ctx.moveTo(0, screenZ);
+      ctx.lineTo(w, screenZ);
+      ctx.stroke();
+    }
+  });
+
+  // Traffic vehicles
+  for (const v of trafficVehicles) {
+    const vx = cx + (v.group.position.x - physics.x) * scale;
+    const vz = cz + (v.group.position.z - physics.z) * scale;
+    if (vx > 5 && vx < w - 5 && vz > 5 && vz < h - 5) {
+      ctx.fillStyle = v.dir > 0 ? '#44AAFF' : '#FF6644';
+      ctx.fillRect(vx - 2, vz - 3, 4, 6);
+    }
+  }
+
+  // Buildings
+  ctx.fillStyle = '#888';
+  for (const b of buildingObstacles) {
+    const bx = cx + (b.minX - physics.x) * scale;
+    const bz = cz + (b.minZ - physics.z) * scale;
+    const bw = (b.maxX - b.minX) * scale;
+    const bh = (b.maxZ - b.minZ) * scale;
+    if (bx > -10 && bx < w + 10 && bz > -10 && bz < h + 10) {
+      ctx.fillRect(bx, bz, bw, bh);
+    }
+  }
+
+  // Player truck (triangle pointing in direction of travel)
+  ctx.save();
+  ctx.translate(cx, cz);
+  ctx.rotate(-physics.angle + Math.PI / 2); // Adjust for canvas orientation
+  ctx.fillStyle = '#FF4444';
+  ctx.beginPath();
+  ctx.moveTo(0, -6);
+  ctx.lineTo(-4, 5);
+  ctx.lineTo(4, 5);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
 // ─── SKID MARKS CLEANUP ────────────────────────────────────
 setInterval(() => {
-  while (skidMarks.length > 200) {
+  while (skidMarks.length > 300) {
     const old = skidMarks.shift();
     scene.remove(old.mesh);
   }
@@ -749,12 +1245,13 @@ setInterval(() => {
 function animate() {
   requestAnimationFrame(animate);
   const now = performance.now();
-  const dt = Math.min((now - lastTime) / 1000, 0.05); // Cap at 50ms
+  const dt = Math.min((now - lastTime) / 1000, 0.05);
   lastTime = now;
 
   updatePhysics(dt);
   updateTimeOfDay(dt);
   updateCamera();
+  updateMinimap();
 
   renderer.render(scene, camera);
 }
@@ -767,8 +1264,18 @@ window.addEventListener('resize', () => {
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
-// ─── STARTING HUD STATE ────────────────────────────────────
-console.log('🚛 Semi Truck Simulator loaded! Press W to start driving.');
+// ─── INIT ──────────────────────────────────────────────────
+physics.angle = Math.PI / 2; // Start facing north (+Z) along highway
+trailerPhysics.jointX = 0;
+trailerPhysics.jointZ = 0;
+trailerPhysics.jointAngle = Math.PI / 2;
+
+trafficVehicles.push(...spawnTraffic());
+
+console.log('🚛 Semi Truck Simulator loaded!');
+console.log('🏎️  Start at any point on the highway');
+console.log('🗺️  Minimap shows traffic (blue=northbound, red=southbound)');
+
 </script>
 </body>
 </html>
